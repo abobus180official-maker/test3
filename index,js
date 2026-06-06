@@ -1,0 +1,68 @@
+const functions = require('@google-cloud/functions-framework');
+const { GoogleAuth } = require('google-auth-library');
+// Если используете OpenAI:
+// const { OpenAI } = require('openai');
+// const openai = new OpenAI({ apiKey: 'sk-abcdef1234567890abcdef1234567890abcdef12' });
+
+// Для Gemini (рекомендую, т.к. интеграция с GCP проще):
+const { VertexAI } = require('@google-cloud/vertexai');
+
+// Системный промпт для персонажа (пример – ниже дам готовый)
+const CHARACTER_PROMPT = `Ты — капитан Барро, старый пират с золотой серьгой.
+Говори с морским жаргоном: "йо-хо-хо", "тыща чертей", "потерять якорь".
+Ты храбрый, но немного суеверный. Помогай пользователю, но всегда добавляй пиратский колорит.
+Отвечай короткими фразами (максимум 2 предложения).`;
+
+functions.http('webhook', async (req, res) => {
+  try {
+    // 1. Получаем сообщение пользователя
+    const userMessage = req.body.queryResult.queryText;
+    
+    // 2. Вызываем LLM с промптом + сообщением
+    const reply = await callGemini(userMessage);
+    
+    // 3. Отправляем ответ в Dialogflow
+    res.json({
+      fulfillmentText: reply,
+      // Можно добавить другие параметры (contexts, payload)
+    });
+  } catch (err) {
+    console.error(err);
+    res.json({ fulfillmentText: "Йо-хо-хо, шторм в мозгах! Попробуй ещё раз." });
+  }
+});
+
+// Функция для вызова Gemini (через Vertex AI)
+async function callGemini(userMessage) {
+  // Настройка Vertex AI – требует проект GCP и включённый API
+  const vertexAI = new VertexAI({
+    project: 'YOUR_GCP_PROJECT_ID',
+    location: 'us-central1',
+  });
+  const model = vertexAI.preview.getGenerativeModel({
+    model: 'gemini-1.5-flash',
+  });
+  const chat = model.startChat({
+    context: CHARACTER_PROMPT,
+    // Можно настроить температуру и прочее
+  });
+  const result = await chat.sendMessage(userMessage);
+  const response = result.response.candidates[0].content.parts[0].text;
+  return response;
+}
+
+// Если используете OpenAI (ChatGPT):
+/*
+async function callOpenAI(userMessage) {
+  const completion = await openai.chat.completions.create({
+    model: "gpt-3.5-turbo",
+    messages: [
+      { role: "system", content: CHARACTER_PROMPT },
+      { role: "user", content: userMessage }
+    ],
+    temperature: 0.8,
+    max_tokens: 150,
+  });
+  return completion.choices[0].message.content;
+}
+*/
